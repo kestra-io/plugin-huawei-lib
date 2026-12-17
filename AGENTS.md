@@ -1,47 +1,68 @@
-# Kestra Huawei shared lib Plugin
+# AGENTS.md
 
 ## What
 
-- Provides plugin components under `io.kestra.plugin.huaweilib`.
-- Includes classes such as `Example`, `Trigger`.
+This is a **library**, not an installable Kestra plugin. It produces no plugin jar (no shadow jar, no `@Plugin`
+classes, no plugin doc/icons/metadata), and it is not indexed by the Kestra plugin registry
+(`generate-shadowjar: false`, `skip-indexing: true` in CI).
+
+- Provides the shared kernel under `io.kestra.plugin.huawei.shared`, consumed by `plugin-huawei` (OSS) and
+  `plugin-ee-huawei` (EE).
+- `shared`: `AbstractConnectionInterface`, `AbstractConnection` (with the nested `HuaweiClientConfig` record),
+  `TemporaryCredentialsConfig`, `AuthMethod`, `TokenScope`, `ConnectionUtils` (proxy resolution, `HuaweiProxy`,
+  SDK `HttpConfig`, STS exchange, credentials and IAM clients), `OkHttpProxy` and `ProxyChallengeException`
+  (OkHttp proxy wiring), `AkSkSigningInterceptor` (AK/SK signing over OkHttp).
+- `shared.obs`: `ObsService`, `ObsUtils`, `AuthType`, and `models.ObsObject`.
 
 ## Why
 
-- What user problem does this solve? Teams need a concrete starting point for building and validating new Kestra plugins without recreating the same project scaffolding from scratch.
-- Why would a team adopt this plugin in a workflow? It gives plugin authors a ready-made reference repo they can adapt alongside their own build, test, and publishing workflow.
-- What operational/business outcome does it enable? It shortens plugin delivery time, reduces setup mistakes, and makes internal or partner plugin development more repeatable.
+- `plugin-ee-huawei` bundled the whole OSS plugin to reach a few connection classes, and the OkHttp proxy and
+  signing code existed in both plugins with diverging behaviour (the same target-407 fix had to be made twice).
+- One published artifact means both plugins get the same connection, proxy and signing behaviour.
 
 ## How
 
-### Architecture
+### What belongs in the lib
 
-Single-module plugin. Source packages under `io.kestra.plugin`:
+Only code needed by **both** plugins: connection properties and client config, STS credentials, proxy handling
+(SDK, OBS and OkHttp), AK/SK signing and the OBS client and operations. Keep it minimal: no tasks, no triggers.
 
-- `huaweilib`
+### What does not belong here
 
-Infrastructure dependencies (Docker Compose services):
+- OSS-only tasks, triggers and their service SDK modules (DMS, DIS, MRS, DataArts, CES, ...): stay in `plugin-huawei`.
+- EE-only code (`LogExporter`, CCI runner, kotlp monitoring): stays in `plugin-ee-huawei`. Where both plugins
+  have a copy of something, the lib starts from the `plugin-huawei` one.
+- Only Huawei dependencies `huaweicloud-sdk-core`, `huaweicloud-sdk-iam` and `esdk-obs-java` are allowed. Do not add
+  other service SDK modules.
 
-- `app`
+### Proxy rules to preserve
 
-### Key Plugin Classes
+- The OkHttp proxy address is **unresolved** on purpose, so OkHttp falls back to the other addresses of the proxy
+  host. Callers must therefore go through `OkHttpProxy.findChallenge` on the `IOException` of a failed call, or the
+  message naming `proxy.username` and `proxy.password` is lost.
+- Redirects are not followed when a proxy is set (OkHttp would copy `Proxy-Authorization` to the redirect target).
+- The authenticator answers only the proxy's own challenges, never a target's 407 inside the HTTPS tunnel.
 
-- `io.kestra.plugin.huaweilib.Example`
+### Release order
+
+This library must be released **before** `plugin-huawei` and `plugin-ee-huawei` bump the version they pin. Never
+depend on a `-SNAPSHOT` in a released plugin.
 
 ### Project Structure
 
 ```
 plugin-huawei-lib/
-├── src/main/java/io/kestra/plugin/huaweilib/
-├── src/test/java/io/kestra/plugin/huaweilib/
+├── src/main/java/io/kestra/plugin/huawei/shared/
+│   ├── AbstractConnection.java, AbstractConnectionInterface.java
+│   ├── TemporaryCredentialsConfig.java, AuthMethod.java, TokenScope.java
+│   ├── ConnectionUtils.java
+│   ├── OkHttpProxy.java, ProxyChallengeException.java, AkSkSigningInterceptor.java
+│   └── obs/ (ObsService, ObsUtils, AuthType, models/ObsObject)
+├── src/test/java/io/kestra/plugin/huawei/shared/
 ├── build.gradle
 └── README.md
 ```
 
-## Local rules
-
-- Base the wording on the implemented packages and classes, not on template README text.
-
 ## References
 
 - https://kestra.io/docs/plugin-developer-guide
-- https://kestra.io/docs/plugin-developer-guide/contribution-guidelines

@@ -35,36 +35,30 @@
 </p>
 <p align="center" style="color:grey;"><i>Get started with Kestra in 3 minutes.</i></p>
 
-# Kestra Huawei shared lib Plugin
+# Kestra Huawei Lib
 
 ## Why
 
-- What user problem does this solve? Teams need a concrete starting point for building and validating new Kestra plugins without recreating the same project scaffolding from scratch.
-- Why would a team adopt this plugin in a workflow? It gives plugin authors a ready-made reference repo they can adapt alongside their own build, test, and publishing workflow.
-- What operational/business outcome does it enable? It shortens plugin delivery time, reduces setup mistakes, and makes internal or partner plugin development more repeatable.
+- `plugin-huawei` (OSS) and `plugin-ee-huawei` (EE) both need the Huawei Cloud connection layer, and the EE plugin used to depend on the whole OSS plugin to get it. The OkHttp proxy and AK/SK signing code was also copied in both plugins and had started to drift.
+- This is not used directly in flows: it is a library dependency that Huawei task and trigger authors build on, so connection, proxy and signing fixes are made once.
 
 ## What
 
-- Provides plugin components under `io.kestra.plugin.huaweilib`.
-- Includes classes such as `Example`, `Trigger`.
+- Shared kernel of the Huawei Cloud connection code, consumed by `plugin-huawei` and `plugin-ee-huawei`. It has no task and no trigger.
+- `io.kestra.plugin.huawei.shared`: connection properties (`AbstractConnectionInterface`, `AbstractConnection`, `TemporaryCredentialsConfig`, `AuthMethod`, `TokenScope`), SDK credentials, IAM clients, the STS exchange and the HTTP proxy settings (`ConnectionUtils`), plus the OkHttp helpers `OkHttpProxy` (proxy, authenticator and proxy-error extraction on an `OkHttpClient.Builder`) and `AkSkSigningInterceptor` (AK/SK request signing, including `X-Security-Token`).
+- `io.kestra.plugin.huawei.shared.obs`: OBS client and operations (`ObsService`, `ObsUtils`, `AuthType`) and the `models.ObsObject` listing model.
+- The Huawei SDK (`huaweicloud-sdk-core`, `huaweicloud-sdk-iam`) and the OBS SDK (`esdk-obs-java`) are exposed as `api` dependencies, so consumers inherit them.
 
-## Running Kestra locally with this plugin
+## Building and consuming
 
-1. Build the shadow JAR: `./gradlew shadowJar`. The output lands in `build/libs/`.
-2. Run `docker compose up`. `docker-compose.yml` builds `kestra/kestra:latest` and mounts `build/libs/` to `/app/plugins/`, so Kestra picks up the jar on startup.
-3. Kestra UI is available at [localhost:8080](http://localhost:8080).
+This is a library, not a runnable plugin, so there is no shadow jar and it is not dropped into a Kestra `plugins/` folder on its own. Build and publish it locally with:
 
-### Plugins folder gotcha
-
-Mounting a host folder onto `/app/plugins/` replaces the container's plugins directory rather than adding to it. Core plugins (the ones logged as `Registered N core plugins`) are compiled into Kestra itself and aren't affected, but any additional plugin normally bundled in the base image under `/app/plugins/` (e.g. the Python script plugin) gets hidden once the mount is in place. If a flow you're testing depends on another plugin, copy its jar into `build/libs/` too before starting the container.
-
-### JFR startup error
-
-On some hosts, `command: server local` fails with:
+```bash
+./gradlew build                 # compile + test
+./gradlew publishToMavenLocal   # make it available to plugin-huawei / plugin-ee-huawei
 ```
-Unable to create JFR repository directory using base location (/tmp)
-```
-`docker-compose.yml` works around this by mounting `/tmp` as `tmpfs`. If you build your own compose file or run Kestra via `docker run`, add the same workaround, e.g. `-v /tmp:/tmp` or `--tmpfs /tmp:exec` (a plain tmpfs is `noexec`, so tasks that run binaries or native libraries from `/tmp` fail). Tracked upstream in [kestra-io/kestra#17405](https://github.com/kestra-io/kestra/issues/17405).
+
+Consumers depend on `io.kestra.plugin:plugin-huawei-lib` through their own build and import the classes from `io.kestra.plugin.huawei.shared` directly.
 
 ## Documentation
 * Full documentation can be found under: [kestra.io/docs](https://kestra.io/docs)
