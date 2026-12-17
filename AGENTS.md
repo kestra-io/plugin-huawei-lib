@@ -1,68 +1,74 @@
-# AGENTS.md
+# Kestra Huawei Lib
 
 ## What
 
-This is a **library**, not an installable Kestra plugin. It produces no plugin jar (no shadow jar, no `@Plugin`
-classes, no plugin doc/icons/metadata), and it is not indexed by the Kestra plugin registry
-(`generate-shadowjar: false`, `skip-indexing: true` in CI).
-
-- Provides the shared kernel under `io.kestra.plugin.huawei.shared`, consumed by `plugin-huawei` (OSS) and
-  `plugin-ee-huawei` (EE).
-- `shared`: `AbstractConnectionInterface`, `AbstractConnection` (with the nested `HuaweiClientConfig` record),
-  `TemporaryCredentialsConfig`, `AuthMethod`, `TokenScope`, `ConnectionUtils` (proxy resolution, `HuaweiProxy`,
-  SDK `HttpConfig`, STS exchange, credentials and IAM clients), `OkHttpProxy` and `ProxyChallengeException`
-  (OkHttp proxy wiring), `AkSkSigningInterceptor` (AK/SK signing over OkHttp).
-- `shared.obs`: `ObsService`, `ObsUtils`, `AuthType`, and `models.ObsObject`.
+- Shared kernel of the Huawei Cloud connection code, consumed by both `plugin-huawei` (OSS) and
+  `plugin-ee-huawei` (EE), so the two plugins no longer duplicate it. It is a **library**, not an installable
+  plugin: no `@Plugin` classes, no shadow jar, no plugin doc/icons/metadata, and it is not indexed by the Kestra
+  plugin registry (`generate-shadowjar: false`, `skip-indexing: true` in CI).
+- Provides classes under `io.kestra.plugin.huawei.shared` and `io.kestra.plugin.huawei.shared.obs`.
 
 ## Why
 
-- `plugin-ee-huawei` bundled the whole OSS plugin to reach a few connection classes, and the OkHttp proxy and
-  signing code existed in both plugins with diverging behaviour (the same target-407 fix had to be made twice).
-- One published artifact means both plugins get the same connection, proxy and signing behaviour.
+- What user problem does this solve? `plugin-ee-huawei` bundled the whole OSS plugin to reach a few connection
+  classes, and the OkHttp proxy and AK/SK signing code existed in both plugins with diverging behavior (the same
+  target-407 fix had to be made twice).
+- Why would a team adopt this plugin in a workflow? It is not used directly in flows; it is a library dependency
+  that Huawei task/trigger authors build on to get consistent, tested connection, proxy and signing behavior.
+- What operational/business outcome does it enable? A single place to fix Huawei connection, proxy and signing
+  bugs that both the OSS and EE Huawei plugins pick up.
 
 ## How
 
-### What belongs in the lib
+### Architecture
 
-Only code needed by **both** plugins: connection properties and client config, STS credentials, proxy handling
-(SDK, OBS and OkHttp), AK/SK signing and the OBS client and operations. Keep it minimal: no tasks, no triggers.
+Single-module library. Source packages under `io.kestra.plugin.huawei`:
 
-### What does not belong here
+- `shared`
+- `shared.obs` (with `shared.obs.models`)
 
-- OSS-only tasks, triggers and their service SDK modules (DMS, DIS, MRS, DataArts, CES, ...): stay in `plugin-huawei`.
-- EE-only code (`LogExporter`, CCI runner, kotlp monitoring): stays in `plugin-ee-huawei`. Where both plugins
-  have a copy of something, the lib starts from the `plugin-huawei` one.
-- Only Huawei dependencies `huaweicloud-sdk-core`, `huaweicloud-sdk-iam` and `esdk-obs-java` are allowed. Do not add
-  other service SDK modules.
+### Key Classes
 
-### Proxy rules to preserve
-
-- The OkHttp proxy address is **unresolved** on purpose, so OkHttp falls back to the other addresses of the proxy
-  host. Callers must therefore go through `OkHttpProxy.findChallenge` on the `IOException` of a failed call, or the
-  message naming `proxy.username` and `proxy.password` is lost.
-- Redirects are not followed when a proxy is set (OkHttp would copy `Proxy-Authorization` to the redirect target).
-- The authenticator answers only the proxy's own challenges, never a target's 407 inside the HTTPS tunnel.
-
-### Release order
-
-This library must be released **before** `plugin-huawei` and `plugin-ee-huawei` bump the version they pin. Never
-depend on a `-SNAPSHOT` in a released plugin.
+- `shared.AbstractConnectionInterface` / `shared.AbstractConnection` — connection properties (AK/SK, security
+  token, project, domain, region, `temporaryCredentials`, `proxy`) and the rendered `HuaweiClientConfig` record.
+- `shared.TemporaryCredentialsConfig`, `shared.AuthMethod`, `shared.TokenScope` — inline IAM STS exchange config.
+- `shared.ConnectionUtils` — proxy resolution (`resolveProxy`, `HuaweiProxy`), SDK `httpConfig`, and the STS
+  credential exchange.
+- `shared.OkHttpProxy`, `shared.ProxyChallengeException` — proxy, authenticator and proxy-error extraction on an
+  existing `OkHttpClient.Builder`.
+- `shared.AkSkSigningInterceptor` — AK/SK request signing over OkHttp, including `X-Security-Token`.
+- `shared.obs.ObsService`, `ObsUtils`, `AuthType`, `models.ObsObject` — OBS client and operations.
 
 ### Project Structure
 
 ```
 plugin-huawei-lib/
 ├── src/main/java/io/kestra/plugin/huawei/shared/
-│   ├── AbstractConnection.java, AbstractConnectionInterface.java
-│   ├── TemporaryCredentialsConfig.java, AuthMethod.java, TokenScope.java
-│   ├── ConnectionUtils.java
-│   ├── OkHttpProxy.java, ProxyChallengeException.java, AkSkSigningInterceptor.java
-│   └── obs/ (ObsService, ObsUtils, AuthType, models/ObsObject)
 ├── src/test/java/io/kestra/plugin/huawei/shared/
 ├── build.gradle
 └── README.md
 ```
 
+## Local rules
+
+- Base the wording on the implemented packages and classes, not on template README text.
+- Only code needed by **both** plugins belongs here: connection properties and client config, STS credentials,
+  proxy handling (SDK, OBS and OkHttp), AK/SK signing and the OBS client and operations. No tasks, no triggers.
+- OSS-only tasks and their service SDK modules (DMS, DIS, MRS, DataArts, CES, ...) stay in `plugin-huawei`;
+  EE-only code (`LogExporter`, CCI runner, kotlp monitoring) stays in `plugin-ee-huawei`. Where both plugins
+  have a copy, the lib starts from the `plugin-huawei` one.
+- The only Huawei dependencies are `huaweicloud-sdk-core`, `huaweicloud-sdk-iam` and `esdk-obs-java`; do not add
+  other service SDK modules.
+- Proxy rules to preserve: the OkHttp proxy address stays **unresolved** (OkHttp falls back to the host's other
+  addresses), so callers must run the `IOException` of a failed call through `OkHttpProxy.findChallenge`, or the
+  message naming `proxy.username` and `proxy.password` is lost. Redirects are not followed when a proxy is set.
+  The authenticator never answers a target's 407 inside the HTTPS tunnel.
+- Signing rules to preserve: the interceptor rewrites the outgoing URL with the signer's own percent-encoding, so
+  what is signed is what is sent.
+- Release this library **before** `plugin-huawei` and `plugin-ee-huawei` bump the version they pin; never depend
+  on a `-SNAPSHOT` in a released plugin.
+
 ## References
 
 - https://kestra.io/docs/plugin-developer-guide
+- https://kestra.io/docs/plugin-developer-guide/contribution-guidelines
