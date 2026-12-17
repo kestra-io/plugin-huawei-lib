@@ -381,7 +381,7 @@ public final class ConnectionUtils {
      * specific project; when omitted the SDK will attempt to auto-resolve it, which may fail for
      * certain endpoints.
      */
-    public static BasicCredentials projectCredentials(AbstractConnection.HuaweiClientConfig config) {
+    static BasicCredentials projectCredentials(AbstractConnection.HuaweiClientConfig config) {
         var creds = new BasicCredentials()
             .withAk(config.accessKeyId())
             .withSk(config.secretAccessKey());
@@ -401,7 +401,7 @@ public final class ConnectionUtils {
      * account; when omitted the SDK will attempt to auto-resolve it from the AK, which requires
      * an extra network call and may fail in isolated environments.
      */
-    public static GlobalCredentials globalCredentials(AbstractConnection.HuaweiClientConfig config) {
+    static GlobalCredentials globalCredentials(AbstractConnection.HuaweiClientConfig config) {
         var creds = new GlobalCredentials()
             .withAk(config.accessKeyId())
             .withSk(config.secretAccessKey());
@@ -423,7 +423,7 @@ public final class ConnectionUtils {
      *
      * @throws IllegalArgumentException if {@code config.region()} is null or not a known IAM region
      */
-    public static IamClient iamClient(AbstractConnection.HuaweiClientConfig config) {
+    static IamClient iamClient(AbstractConnection.HuaweiClientConfig config) {
         if (config.region() == null || config.region().isBlank()) {
             throw new IllegalArgumentException(
                 "region is required to resolve the IAM endpoint — set the 'region' property (e.g. eu-west-101)");
@@ -440,7 +440,7 @@ public final class ConnectionUtils {
      *
      * <p>Used in tests to point the client at a WireMock server. Not intended for production use.
      */
-    public static IamClient iamClient(AbstractConnection.HuaweiClientConfig config, String endpointOverride) {
+    static IamClient iamClient(AbstractConnection.HuaweiClientConfig config, String endpointOverride) {
         return IamClient.newBuilder()
             .withCredential(globalCredentials(config))
             .withEndpoint(endpointOverride)
@@ -456,7 +456,7 @@ public final class ConnectionUtils {
      *
      * @throws IllegalArgumentException if {@code region} is null or not a known IAM region
      */
-    public static IamClient iamClientWithToken(String token, String region, @Nullable HuaweiProxy proxy) {
+    static IamClient iamClientWithToken(String token, String region, @Nullable HuaweiProxy proxy) {
         if (region == null || region.isBlank()) {
             throw new IllegalArgumentException(
                 "region is required to resolve the IAM endpoint — set the 'region' property (e.g. eu-west-101)");
