@@ -28,9 +28,10 @@ import java.util.stream.IntStream;
  * URL is rewritten with the very same encoding ({@link #encodeUriComponent}): the canonical request the signer
  * computed and the URL the gateway receives then agree, instead of failing with an opaque {@code APIGW.0301}.
  *
- * <p>It signs only what the SDK signer signs (host, date, the security token and the content type): it adds no
- * other header to the signature, such as DataArts' {@code workspace}, and it adds no default {@code Content-Type}.
- * The caller sets the content type (header or body media type) before the interceptor runs.
+ * <p>It signs only the headers the SDK signer signs (host, date and the security token; the signer leaves out
+ * {@code Content-Type}): it adds no other header to the signature, such as DataArts' {@code workspace}, and it
+ * adds no default {@code Content-Type}. The caller sets the content type (header or body media type) before the
+ * interceptor runs; it is passed to the signer, which uses it to read the body, and sent as is.
  *
  * <p>When a security token is set (STS credentials), {@code X-Security-Token} is added to the request
  * <em>before</em> signing, so it is part of {@code SignedHeaders}, and it is added back to the wire request:
