@@ -18,12 +18,18 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.TestInstance;
 import org.junit.jupiter.api.Timeout;
 
+import javax.net.ssl.SSLContext;
+import javax.net.ssl.TrustManager;
+import javax.net.ssl.X509TrustManager;
+
 import java.io.IOException;
 import java.net.InetAddress;
+import java.net.InetSocketAddress;
 import java.net.UnknownHostException;
 import java.nio.charset.StandardCharsets;
 import java.security.GeneralSecurityException;
 import java.security.cert.X509Certificate;
+import java.time.Duration;
 import java.util.List;
 import java.util.concurrent.TimeUnit;
 import java.util.function.Consumer;
@@ -74,7 +80,7 @@ class OkHttpProxyTest {
 
     /** What a caller does: configure its builder, run the call, then turn a proxy 407 into its own error. */
     private static Response send(HuaweiProxy proxy, Consumer<OkHttpClient.Builder> customizer, String url) throws IOException {
-        var builder = new OkHttpClient.Builder().callTimeout(java.time.Duration.ofSeconds(30));
+        var builder = new OkHttpClient.Builder().callTimeout(Duration.ofSeconds(30));
         OkHttpProxy.configure(builder, proxy);
         customizer.accept(builder);
         var client = builder.build();
@@ -104,13 +110,13 @@ class OkHttpProxyTest {
 
     @Test
     void configure_onAnExistingBuilder_keepsItsOtherSettings() {
-        var base = new OkHttpClient.Builder().readTimeout(java.time.Duration.ofSeconds(77)).build();
+        var base = new OkHttpClient.Builder().readTimeout(Duration.ofSeconds(77)).build();
 
         var client = OkHttpProxy.configure(base.newBuilder(), new HuaweiProxy("proxy.local", 3128, "u", "p")).build();
 
         assertThat(client.readTimeoutMillis(), equalTo(77_000));
         assertThat(client.proxy().address().toString(), containsString("proxy.local"));
-        assertThat(((java.net.InetSocketAddress) client.proxy().address()).isUnresolved(), equalTo(true));
+        assertThat(((InetSocketAddress) client.proxy().address()).isUnresolved(), equalTo(true));
         assertThat(client.followRedirects(), equalTo(false));
         assertThat(client.followSslRedirects(), equalTo(false));
     }
@@ -238,7 +244,7 @@ class OkHttpProxyTest {
 
     private static void trustEverything(OkHttpClient.Builder builder) {
         try {
-            var trustManager = new javax.net.ssl.X509TrustManager() {
+            var trustManager = new X509TrustManager() {
                 @Override
                 public void checkClientTrusted(X509Certificate[] chain, String authType) {
                 }
@@ -252,8 +258,8 @@ class OkHttpProxyTest {
                     return new X509Certificate[0];
                 }
             };
-            var context = javax.net.ssl.SSLContext.getInstance("TLS");
-            context.init(null, new javax.net.ssl.TrustManager[]{trustManager}, null);
+            var context = SSLContext.getInstance("TLS");
+            context.init(null, new TrustManager[]{trustManager}, null);
             builder.sslSocketFactory(context.getSocketFactory(), trustManager).hostnameVerifier((host, session) -> true);
         } catch (GeneralSecurityException e) {
             throw new IllegalStateException(e);

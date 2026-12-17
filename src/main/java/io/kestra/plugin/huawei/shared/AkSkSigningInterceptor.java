@@ -11,16 +11,22 @@ import okhttp3.Response;
 import okio.Buffer;
 
 import java.io.IOException;
-import java.util.List;
+import java.net.URLEncoder;
+import java.nio.charset.StandardCharsets;
 import java.util.Locale;
 import java.util.Set;
+import java.util.stream.Collectors;
+import java.util.stream.IntStream;
 
 /**
  * OkHttp interceptor that signs each outgoing request with Huawei Cloud AK/SK ({@code SDK-HMAC-SHA256}).
  *
  * <p>The SDK request is rebuilt from the OkHttp request (method, path, query, body, content type), so what
- * is signed is what is sent. Path segments and query values are handed to the signer decoded: it
- * percent-encodes them itself, once, the same way OkHttp encodes the URL it puts on the wire.
+ * is signed is what is sent. Path segments and query values are handed to the signer decoded, and it
+ * percent-encodes them with {@code SignUtils#urlEncode} ({@code *} becomes {@code %2A}, {@code !'():@,;=$} are
+ * escaped, {@code ~} is not). OkHttp would keep some of those characters literal on the wire, so the outgoing
+ * URL is rewritten with the very same encoding ({@link #encodeUriComponent}): the canonical request the signer
+ * computed and the URL the gateway receives then agree, instead of failing with an opaque {@code APIGW.0301}.
  *
  * <p>When a security token is set (STS credentials), {@code X-Security-Token} is added to the request
  * <em>before</em> signing, so it is part of {@code SignedHeaders}, and it is added back to the wire request:
@@ -66,6 +72,10 @@ public final class AkSkSigningInterceptor implements Interceptor {
         for (var name : url.queryParameterNames()) {
             sdk.addQueryParam(name, url.queryParameterValues(name).stream().map(v -> v == null ? "" : v).toList());
         }
+        var wireUrl = url.newBuilder()
+            .encodedPath(encodedPath(url))
+            .encodedQuery(url.querySize() == 0 ? null : encodedQuery(url))
+            .build();
 
         var body = request.body();
         if (body != null) {
@@ -75,10 +85,11 @@ public final class AkSkSigningInterceptor implements Interceptor {
             }
         }
 
-        var contentType = request.header("Content-Type");
-        if (contentType == null && body != null && body.contentType() != null) {
-            contentType = body.contentType().toString();
-        }
+        // Same precedence as OkHttp's BridgeInterceptor: the body's media type overrides a Content-Type header,
+        // so the signer is told the value that is actually sent.
+        var contentType = body != null && body.contentType() != null
+            ? body.contentType().toString()
+            : request.header("Content-Type");
         if (contentType != null) {
             sdk.withContentType(contentType);
         }
@@ -92,7 +103,7 @@ public final class AkSkSigningInterceptor implements Interceptor {
             new BasicCredentials().withAk(accessKeyId).withSk(secretAccessKey)
         );
 
-        var signedRequest = request.newBuilder();
+        var signedRequest = request.newBuilder().url(wireUrl);
         signed.forEach((name, value) -> {
             if (!RESTRICTED_HEADERS.contains(name.toLowerCase(Locale.ROOT))) {
                 signedRequest.header(name, value);
@@ -110,7 +121,30 @@ public final class AkSkSigningInterceptor implements Interceptor {
     }
 
     private static String rawPath(HttpUrl url) {
-        List<String> segments = url.pathSegments();
-        return "/" + String.join("/", segments);
+        return "/" + String.join("/", url.pathSegments());
+    }
+
+    private static String encodedPath(HttpUrl url) {
+        return "/" + url.pathSegments().stream().map(AkSkSigningInterceptor::encodeUriComponent).collect(Collectors.joining("/"));
+    }
+
+    // Same order and repetition as the original query; a value-less parameter is sent as "name=", as it is signed.
+    private static String encodedQuery(HttpUrl url) {
+        return IntStream.range(0, url.querySize())
+            .mapToObj(i -> encodeUriComponent(url.queryParameterName(i)) + "=" +
+                encodeUriComponent(url.queryParameterValue(i) == null ? "" : url.queryParameterValue(i)))
+            .collect(Collectors.joining("&"));
+    }
+
+    /**
+     * Percent-encodes a path segment or query value exactly the way {@code AKSKSigner} does internally
+     * ({@code SignUtils#urlEncode}): UTF-8 form-encoding normalised to RFC 3986, so a space is {@code %20},
+     * {@code *} is {@code %2A} and {@code ~} stays literal.
+     */
+    static String encodeUriComponent(String value) {
+        return URLEncoder.encode(value, StandardCharsets.UTF_8)
+            .replace("+", "%20")
+            .replace("*", "%2A")
+            .replace("%7E", "~");
     }
 }

@@ -14,6 +14,7 @@ import org.junit.jupiter.api.TestInstance;
 import org.junit.jupiter.api.Timeout;
 
 import java.util.ArrayList;
+import java.util.List;
 import java.util.concurrent.TimeUnit;
 
 import static com.github.tomakehurst.wiremock.client.WireMock.aResponse;
@@ -69,7 +70,7 @@ class ObsProxyTest {
         return new HuaweiClientConfig("FAKEACCESSKEY0001", "fakeSecretKey0001fakeSecretKey001", null, null, null, null, proxy);
     }
 
-    private java.util.List<ObsObject> list(HuaweiProxy proxy) throws Exception {
+    private List<ObsObject> list(HuaweiProxy proxy) throws Exception {
         var objects = new ArrayList<ObsObject>();
         try (var obs = ObsService.buildClient(config(proxy), "http://localhost:" + wireMock.port(), true, AuthType.V2, null)) {
             ObsService.list(obs, BUCKET, null, null, null, null, null, objects::add);
