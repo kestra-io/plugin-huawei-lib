@@ -59,7 +59,9 @@ dependencies {
 
     // Huawei Cloud Java SDK v3, exposed as api so consumers (plugin-huawei, plugin-ee-huawei) inherit it
     // transitively. Versions come from the BOM (3.1.152 is the earliest release that publishes one).
-    implementation enforcedPlatform("com.huaweicloud.sdk:huaweicloud-sdk-bom:3.1.225")
+    // api platform (not enforced): published in both variants without "strictly", so consumers resolve core/iam
+    // and can still bump their own Huawei BOM without a strict-version conflict.
+    api platform("com.huaweicloud.sdk:huaweicloud-sdk-bom:3.1.225")
     // core: HttpConfig and AKSKSigner; iam: the temporaryCredentials (STS) exchange. okhttp comes with the
     // core and is versioned by the Kestra platform BOM.
     api("com.huaweicloud.sdk:huaweicloud-sdk-core") {
