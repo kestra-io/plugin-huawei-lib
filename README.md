@@ -60,6 +60,11 @@ This is a library, not a runnable plugin, so there is no shadow jar and it is no
 
 Consumers depend on `io.kestra.plugin:plugin-huawei-lib` through their own build and import the classes from `io.kestra.plugin.huawei.shared` directly.
 
+## Using the lib
+
+- Depend on it as `implementation 'io.kestra.plugin:plugin-huawei-lib:<version>'`. Its `api` dependencies bring `huaweicloud-sdk-core`, `huaweicloud-sdk-iam` and `esdk-obs-java` (OBS SDK) with them.
+- Do **not** declare the Huawei SDK BOM as `enforcedPlatform(...)` in the consumer: enforcing it pins Jackson to an old version and breaks tests with `NoClassDefFoundError`. If the consumer needs other Huawei SDK modules, use `platform("com.huaweicloud.sdk:huaweicloud-sdk-bom:<version>")`, or rely on the lib's core, IAM and OBS.
+
 ## Documentation
 * Full documentation can be found under: [kestra.io/docs](https://kestra.io/docs)
 * Documentation for developing a plugin is included in the [Plugin Developer Guide](https://kestra.io/docs/plugin-developer-guide/)

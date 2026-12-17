@@ -10,12 +10,12 @@
 
 ## Why
 
-- What user problem does this solve? `plugin-ee-huawei` bundled the whole OSS plugin to reach a few connection
+- `plugin-ee-huawei` bundled the whole OSS plugin to reach a few connection
   classes, and the OkHttp proxy and AK/SK signing code existed in both plugins with diverging behavior (the same
   target-407 fix had to be made twice).
-- Why would a team adopt this plugin in a workflow? It is not used directly in flows; it is a library dependency
+- It is not used directly in flows; it is a library dependency
   that Huawei task/trigger authors build on to get consistent, tested connection, proxy and signing behavior.
-- What operational/business outcome does it enable? A single place to fix Huawei connection, proxy and signing
+- A single place to fix Huawei connection, proxy and signing
   bugs that both the OSS and EE Huawei plugins pick up.
 
 ## How
@@ -51,7 +51,6 @@ plugin-huawei-lib/
 
 ## Local rules
 
-- Base the wording on the implemented packages and classes, not on template README text.
 - Only code needed by **both** plugins belongs here: connection properties and client config, STS credentials,
   proxy handling (SDK, OBS and OkHttp), AK/SK signing and the OBS client and operations. No tasks, no triggers.
 - OSS-only tasks and their service SDK modules (DMS, DIS, MRS, DataArts, CES, ...) stay in `plugin-huawei`;
@@ -60,8 +59,9 @@ plugin-huawei-lib/
 - The only Huawei dependencies are `huaweicloud-sdk-core`, `huaweicloud-sdk-iam` and `esdk-obs-java`; do not add
   other service SDK modules.
 - Proxy rules to preserve: the OkHttp proxy address stays **unresolved** (OkHttp falls back to the host's other
-  addresses), so callers must run the `IOException` of a failed call through `OkHttpProxy.findChallenge`, or the
-  message naming `proxy.username` and `proxy.password` is lost. Redirects are not followed when a proxy is set.
+  addresses), so `OkHttpProxy.configure` installs an outermost interceptor that surfaces the proxy's 407 (via
+  `findChallenge`, which also searches suppressed exceptions); without it the message naming `proxy.username`
+  and `proxy.password` is lost. Redirects are not followed when a proxy is set.
   The authenticator never answers a target's 407 inside the HTTPS tunnel.
 - Signing rules to preserve: the interceptor rewrites the outgoing URL with the signer's own percent-encoding, so
   what is signed is what is sent.
