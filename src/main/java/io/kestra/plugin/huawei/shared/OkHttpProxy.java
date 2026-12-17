@@ -6,6 +6,7 @@ import okhttp3.Authenticator;
 import okhttp3.Credentials;
 import okhttp3.OkHttpClient;
 
+import java.io.IOException;
 import java.net.InetSocketAddress;
 import java.net.Proxy;
 import java.nio.charset.StandardCharsets;
@@ -17,9 +18,11 @@ import java.nio.charset.StandardCharsets;
  * <p>It configures an <em>existing</em> {@link OkHttpClient.Builder}, so a caller that starts from another
  * client's builder (for instance {@code apiClient.getHttpClient().newBuilder()}) keeps its own settings.
  *
- * <p>Callers must also route the {@link java.io.IOException} of a failed call through {@link #findChallenge}:
- * on a proxy host with several addresses OkHttp throws the first route's failure and only suppresses the
- * others, which would otherwise hide the message that names {@code proxy.username} and {@code proxy.password}.
+ * <p>On a proxy host with several addresses OkHttp throws the first route's failure and only suppresses the
+ * others, which would hide the message that names {@code proxy.username} and {@code proxy.password}.
+ * {@link #configure} therefore installs an interceptor that surfaces it as a {@link ProxyChallengeException},
+ * so callers need no extra handling; {@link #findChallenge} stays available for code that catches a failure
+ * from a client it did not configure through this class.
  */
 public final class OkHttpProxy {
 
@@ -39,13 +42,24 @@ public final class OkHttpProxy {
      *       {@code http://} target redirecting to {@code https://} would receive the proxy password;</li>
      *   <li>the {@link #proxyAuthenticator proxy authenticator}, installed even without credentials so a proxy
      *       that demands a login is reported as such instead of as OkHttp's generic
-     *       "Failed to authenticate with proxy".</li>
+     *       "Failed to authenticate with proxy";</li>
+     *   <li>an outermost application interceptor (index 0) that rethrows the {@link ProxyChallengeException}
+     *       found by {@link #findChallenge} when a call fails, so every call made through the client reports the
+     *       proxy error without a single send point in the caller.</li>
      * </ul>
      */
     public static OkHttpClient.Builder configure(OkHttpClient.Builder builder, @Nullable HuaweiProxy proxy) {
         if (proxy == null) {
             return builder;
         }
+        builder.interceptors().add(0, chain -> {
+            try {
+                return chain.proceed(chain.request());
+            } catch (IOException e) {
+                var challenge = findChallenge(e);
+                throw challenge != null ? challenge : e;
+            }
+        });
         return builder
             .followRedirects(false)
             .followSslRedirects(false)

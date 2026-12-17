@@ -159,6 +159,29 @@ class OkHttpProxyTest {
         }
     }
 
+    // Through configure() alone: the interceptor it installs surfaces the 407, the caller never calls findChallenge.
+    @Test
+    void multiAddressProxyHost_wrongCredentials_onHttps_configureAloneSurfacesTheHint() throws Exception {
+        try (var proxy = new TestProxy()) {
+            var builder = new OkHttpClient.Builder().dns(firstAddressDown());
+            OkHttpProxy.configure(builder, new HuaweiProxy(MULTI_ADDRESS_HOST, proxy.port(), TestProxy.USERNAME, "wrong-pass-9999"));
+            var client = builder.build();
+            try {
+                var call = client.newCall(new Request.Builder().url("https://localhost:" + wireMock.httpsPort() + PATH).build());
+
+                var ex = assertThrows(ProxyChallengeException.class, call::execute);
+
+                assertThat(ex.getMessage(), containsString(MULTI_ADDRESS_HOST + ":" + proxy.port()));
+                assertThat(ex.getMessage(), containsString("proxy.username and proxy.password"));
+                assertThat(ex.getMessage(), not(containsString("wrong-pass-9999")));
+                assertThat(proxy.accepted(), empty());
+            } finally {
+                client.dispatcher().executorService().shutdown();
+                client.connectionPool().evictAll();
+            }
+        }
+    }
+
     @Test
     void multiAddressProxyHost_firstAddressDown_fallsBackToTheNextOne() throws Exception {
         try (var proxy = new TestProxy()) {

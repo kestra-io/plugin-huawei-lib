@@ -156,6 +156,15 @@ class AkSkSigningInterceptorTest {
         assertSignatureMatchesWhatWasReceived(sent, TOKEN);
     }
 
+    // A value-less parameter goes out as "flag=", which is how it is signed.
+    @Test
+    void valuelessQueryParameter_isSentAsEmptyValueAndSigned() throws Exception {
+        var sent = call(TOKEN, new Request.Builder().url(HttpUrl.get("http://localhost:" + wireMock.port() + "/v1/things?flag&x=1")));
+
+        assertThat(sent.getUrl(), equalTo("/v1/things?flag=&x=1"));
+        assertSignatureMatchesWhatWasReceived(sent, TOKEN);
+    }
+
     @Test
     void postBody_isSentUntouchedAndSignedOverWhatIsSent() throws Exception {
         var sent = call(TOKEN, new Request.Builder().url(url("v1/things").build())
