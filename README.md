@@ -45,7 +45,7 @@
 ## What
 
 - Shared kernel of the Huawei Cloud connection code, consumed by `plugin-huawei` and `plugin-ee-huawei`. It has no task and no trigger.
-- `io.kestra.plugin.huawei.shared`: connection properties (`AbstractConnectionInterface`, `AbstractConnection`, `TemporaryCredentialsConfig`, `AuthMethod`, `TokenScope`), SDK credentials, IAM clients, the STS exchange and the HTTP proxy settings (`ConnectionUtils`), plus the OkHttp helpers `OkHttpProxy` (proxy, authenticator and proxy-error extraction on an `OkHttpClient.Builder`) and `AkSkSigningInterceptor` (AK/SK request signing, including `X-Security-Token`).
+- `io.kestra.plugin.huawei.shared`: connection properties (`AbstractConnectionInterface`, `AbstractConnection`, `TemporaryCredentialsConfig`, `AuthMethod`, `TokenScope`), the STS exchange and the HTTP proxy settings (`ConnectionUtils`), plus the OkHttp helpers `OkHttpProxy` (proxy, authenticator and surfacing of the proxy's 407 as a `ProxyChallengeException` on an `OkHttpClient.Builder`) and `AkSkSigningInterceptor` (AK/SK request signing, including `X-Security-Token`).
 - `io.kestra.plugin.huawei.shared.obs`: OBS client and operations (`ObsService`, `ObsUtils`, `AuthType`) and the `models.ObsObject` listing model.
 - The Huawei SDK (`huaweicloud-sdk-core`, `huaweicloud-sdk-iam`) and the OBS SDK (`esdk-obs-java`) are exposed as `api` dependencies, so consumers inherit them.
 
@@ -58,7 +58,7 @@ This is a library, not a runnable plugin, so there is no shadow jar and it is no
 ./gradlew publishToMavenLocal   # make it available to plugin-huawei / plugin-ee-huawei
 ```
 
-Consumers depend on `io.kestra.plugin:plugin-huawei-lib` through their own build and import the classes from `io.kestra.plugin.huawei.shared` directly.
+Consumers depend on `io.kestra.plugin:plugin-huawei-lib` through their own build and import the classes from `io.kestra.plugin.huawei.shared` directly. A proxy 407 reaches the caller as a `ProxyChallengeException` (an `IOException`) from every call on a client configured through `OkHttpProxy.configure`; catch that type directly.
 
 ## Using the lib
 

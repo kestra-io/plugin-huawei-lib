@@ -7,9 +7,11 @@ import com.huaweicloud.sdk.core.http.HttpRequest;
 import jakarta.annotation.Nullable;
 import okhttp3.HttpUrl;
 import okhttp3.Interceptor;
+import okhttp3.RequestBody;
 import okhttp3.Response;
 import okio.Buffer;
 
+import java.io.ByteArrayInputStream;
 import java.io.IOException;
 import java.net.URLEncoder;
 import java.nio.charset.StandardCharsets;
@@ -21,8 +23,10 @@ import java.util.stream.IntStream;
 /**
  * OkHttp interceptor that signs each outgoing request with Huawei Cloud AK/SK ({@code SDK-HMAC-SHA256}).
  *
- * <p>The SDK request is rebuilt from the OkHttp request (method, path, query, body, content type), so what
- * is signed is what is sent. Path segments and query values are handed to the signer decoded, and it
+ * <p>The SDK request is rebuilt from the OkHttp request (method, path, query, body bytes), so what
+ * is signed is what is sent. A path segment holding an encoded {@code /}, {@code ?} or {@code #} is rejected with an
+ * {@link IllegalArgumentException}, since the signer cannot express it. Path segments and query values are
+ * handed to the signer decoded, and it
  * percent-encodes them with {@code SignUtils#urlEncode} ({@code *} becomes {@code %2A}, {@code !'():@,;=$} are
  * escaped, {@code ~} is not). OkHttp would keep some of those characters literal on the wire, so the outgoing
  * URL is rewritten with the very same encoding ({@link #encodeUriComponent}): the canonical request the signer
@@ -30,8 +34,8 @@ import java.util.stream.IntStream;
  *
  * <p>It signs only the headers the SDK signer signs (host, date and the security token; the signer leaves out
  * {@code Content-Type}): it adds no other header to the signature, such as DataArts' {@code workspace}, and it
- * adds no default {@code Content-Type}. The caller sets the content type (header or body media type) before the
- * interceptor runs; it is passed to the signer, which uses it to read the body, and sent as is.
+ * adds no default {@code Content-Type}. The caller sets the content type (header or body media type); it is sent
+ * as is and plays no part in the signature.
  *
  * <p>When a security token is set (STS credentials), {@code X-Security-Token} is added to the request
  * <em>before</em> signing, so it is part of {@code SignedHeaders}, and it is added back to the wire request:
@@ -82,21 +86,16 @@ public final class AkSkSigningInterceptor implements Interceptor {
             .encodedQuery(url.querySize() == 0 ? null : encodedQuery(url))
             .build();
 
+        // The body is read once as bytes: signing over a decoded string would corrupt a non-UTF-8 payload, and a
+        // one-shot body cannot be written a second time. The wire request carries a replayable copy of those bytes.
         var body = request.body();
+        byte[] bodyBytes = null;
         if (body != null) {
             try (var buffer = new Buffer()) {
                 body.writeTo(buffer);
-                sdk.withBodyAsString(buffer.readUtf8());
+                bodyBytes = buffer.readByteArray();
             }
-        }
-
-        // Same precedence as OkHttp's BridgeInterceptor: the body's media type overrides a Content-Type header,
-        // so the signer is told the value that is actually sent.
-        var contentType = body != null && body.contentType() != null
-            ? body.contentType().toString()
-            : request.header("Content-Type");
-        if (contentType != null) {
-            sdk.withContentType(contentType);
+            sdk.withBody(new ByteArrayInputStream(bodyBytes));
         }
 
         if (securityToken != null) {
@@ -109,6 +108,9 @@ public final class AkSkSigningInterceptor implements Interceptor {
         );
 
         var signedRequest = request.newBuilder().url(wireUrl);
+        if (body != null) {
+            signedRequest.method(request.method(), RequestBody.create(bodyBytes, body.contentType()));
+        }
         signed.forEach((name, value) -> {
             if (!RESTRICTED_HEADERS.contains(name.toLowerCase(Locale.ROOT))) {
                 signedRequest.header(name, value);
@@ -125,7 +127,16 @@ public final class AkSkSigningInterceptor implements Interceptor {
         return url.scheme() + "://" + url.host() + port;
     }
 
+    // The signer joins the decoded segments with "/" and cannot tell a "/" inside a segment from a separator,
+    // nor carry "?" or "#" in a path, so such a request would be signed as a different resource than the one sent.
     private static String rawPath(HttpUrl url) {
+        for (var segment : url.pathSegments()) {
+            if (segment.indexOf('/') >= 0 || segment.indexOf('?') >= 0 || segment.indexOf('#') >= 0) {
+                throw new IllegalArgumentException(
+                    "Cannot AK/SK-sign a request whose path has a segment containing '/', '?' or '#' " +
+                        "(percent-encoded in the URL): the signer would sign a different path than the one sent");
+            }
+        }
         return "/" + String.join("/", url.pathSegments());
     }
 

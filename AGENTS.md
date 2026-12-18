@@ -34,8 +34,8 @@ Single-module library. Source packages under `io.kestra.plugin.huawei`:
 - `shared.TemporaryCredentialsConfig`, `shared.AuthMethod`, `shared.TokenScope` — inline IAM STS exchange config.
 - `shared.ConnectionUtils` — proxy resolution (`resolveProxy`, `HuaweiProxy`), SDK `httpConfig`, and the STS
   credential exchange.
-- `shared.OkHttpProxy`, `shared.ProxyChallengeException` — proxy, authenticator and proxy-error extraction on an
-  existing `OkHttpClient.Builder`.
+- `shared.OkHttpProxy`, `shared.ProxyChallengeException` — proxy, authenticator and surfacing of the proxy 407 as
+  `ProxyChallengeException` on an existing `OkHttpClient.Builder`.
 - `shared.AkSkSigningInterceptor` — AK/SK request signing over OkHttp, including `X-Security-Token`.
 - `shared.obs.ObsService`, `ObsUtils`, `AuthType`, `models.ObsObject` — OBS client and operations.
 

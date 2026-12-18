@@ -146,4 +146,14 @@ class ConnectionUtilsProxyTest {
         assertThat(httpConfig.getProxyUsername(), equalTo("user"));
         assertThat(ConnectionUtils.httpConfig(null).getProxyHost(), nullValue());
     }
+
+    @Test
+    void huaweiProxy_rejectsAUsernameWithoutAPasswordAndViceVersa() {
+        var noPassword = assertThrows(IllegalArgumentException.class,
+            () -> new ConnectionUtils.HuaweiProxy("proxy.internal", 3128, "user", null));
+        assertThat(noPassword.getMessage(), containsString("username and password"));
+        assertThrows(IllegalArgumentException.class,
+            () -> new ConnectionUtils.HuaweiProxy("proxy.internal", 3128, null, "s3cr3t-pass"));
+        assertThat(new ConnectionUtils.HuaweiProxy("proxy.internal", 3128, null, null).username(), nullValue());
+    }
 }

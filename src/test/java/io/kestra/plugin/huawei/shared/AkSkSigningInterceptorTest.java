@@ -12,17 +12,21 @@ import okhttp3.MediaType;
 import okhttp3.OkHttpClient;
 import okhttp3.Request;
 import okhttp3.RequestBody;
+import okio.BufferedSink;
 import org.junit.jupiter.api.AfterAll;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.TestInstance;
 
+import java.io.ByteArrayInputStream;
+import java.io.IOException;
 import java.net.URLDecoder;
 import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.concurrent.atomic.AtomicInteger;
 
 import static com.github.tomakehurst.wiremock.client.WireMock.aResponse;
 import static com.github.tomakehurst.wiremock.client.WireMock.any;
@@ -77,8 +81,8 @@ class AkSkSigningInterceptorTest {
     }
 
     /**
-     * Recomputes the signature from what the server received (path and query decoded from the wire URL, body,
-     * content type, the sent {@code X-Sdk-Date}, which the signer reuses) and compares it to the received
+     * Recomputes the signature from what the server received (path and query decoded from the wire URL, body bytes,
+     * the sent {@code X-Sdk-Date}, which the signer reuses) and compares it to the received
      * {@code Authorization}. It only matches when what was signed is what was sent.
      */
     private void assertSignatureMatchesWhatWasReceived(LoggedRequest sent, String securityToken) {
@@ -99,10 +103,7 @@ class AkSkSigningInterceptorTest {
             params.forEach(builder::addQueryParam);
         }
         if (sent.getBody().length > 0) {
-            builder.withBodyAsString(sent.getBodyAsString());
-        }
-        if (sent.getHeader("Content-Type") != null) {
-            builder.withContentType(sent.getHeader("Content-Type"));
+            builder.withBody(new ByteArrayInputStream(sent.getBody()));
         }
         builder.addHeader("X-Sdk-Date", sent.getHeader("X-Sdk-Date"));
         if (securityToken != null) {
@@ -199,14 +200,67 @@ class AkSkSigningInterceptorTest {
         assertSignatureMatchesWhatWasReceived(sent, TOKEN);
     }
 
+    // Signing over decoded text would hash U+FFFD replacements instead of the bytes that are sent.
     @Test
-    void bodyMediaType_winsOverAContentTypeHeader() throws Exception {
-        var sent = call(null, new Request.Builder().url(url("v1/things").build())
-            .header("Content-Type", "text/plain")
-            .post(RequestBody.create("{}", MediaType.get("application/json"))));
+    void nonUtf8Body_isSignedOverItsBytes() throws Exception {
+        var bytes = new byte[] {(byte) 0x80, (byte) 0xFF, 0x00, (byte) 0xC3};
+        var sent = call(TOKEN, new Request.Builder().url(url("v1/things").build())
+            .post(RequestBody.create(bytes, MediaType.get("application/octet-stream"))));
 
-        assertThat(sent.getHeader("Content-Type"), containsString("application/json"));
-        assertSignatureMatchesWhatWasReceived(sent, null);
+        assertThat(sent.getBody(), equalTo(bytes));
+        assertThat(sent.getHeader("Content-Type"), containsString("application/octet-stream"));
+        assertSignatureMatchesWhatWasReceived(sent, TOKEN);
+    }
+
+    @Test
+    void oneShotBody_isWrittenOnceAndSentWhole() throws Exception {
+        var payload = "{\"a\":1}".getBytes(StandardCharsets.UTF_8);
+        var writes = new AtomicInteger();
+        var oneShot = new RequestBody() {
+            @Override
+            public MediaType contentType() {
+                return MediaType.get("application/json");
+            }
+
+            @Override
+            public void writeTo(BufferedSink sink) throws IOException {
+                if (writes.incrementAndGet() > 1) {
+                    throw new IOException("written twice");
+                }
+                sink.write(payload);
+            }
+
+            @Override
+            public boolean isOneShot() {
+                return true;
+            }
+        };
+
+        var sent = call(TOKEN, new Request.Builder().url(url("v1/things").build()).post(oneShot));
+
+        assertThat(writes.get(), equalTo(1));
+        assertThat(sent.getBody(), equalTo(payload));
+        assertSignatureMatchesWhatWasReceived(sent, TOKEN);
+    }
+
+    // The signer joins decoded segments with "/" and cannot carry "?" or "#" in a path: refuse rather than sign
+    // a different resource than the one sent.
+    @Test
+    void pathSegmentWithASeparator_isRejected() {
+        var client = new OkHttpClient.Builder().addInterceptor(new AkSkSigningInterceptor(AK, SK, TOKEN)).build();
+        try {
+            for (var segment : List.of("a/b", "a?b", "a#b")) {
+                var request = new Request.Builder().url(url("v1").addPathSegment(segment).build()).build();
+
+                var e = assertThrows(IllegalArgumentException.class, () -> client.newCall(request).execute());
+
+                assertThat(e.getMessage(), containsString("path"));
+            }
+            assertThat(wireMock.getAllServeEvents().size(), equalTo(0));
+        } finally {
+            client.dispatcher().executorService().shutdown();
+            client.connectionPool().evictAll();
+        }
     }
 
     @Test

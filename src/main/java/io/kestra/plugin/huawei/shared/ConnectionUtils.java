@@ -1,6 +1,5 @@
 package io.kestra.plugin.huawei.shared;
 
-import com.huaweicloud.sdk.core.auth.BasicCredentials;
 import com.huaweicloud.sdk.core.auth.GlobalCredentials;
 import com.huaweicloud.sdk.core.exception.SdkException;
 import com.huaweicloud.sdk.core.exception.ServiceResponseException;
@@ -22,7 +21,6 @@ import com.huaweicloud.sdk.iam.v3.model.PwdPasswordUser;
 import com.huaweicloud.sdk.iam.v3.model.PwdPasswordUserDomain;
 import com.huaweicloud.sdk.iam.v3.model.TokenAuth;
 import com.huaweicloud.sdk.iam.v3.model.TokenAuthIdentity;
-import com.huaweicloud.sdk.iam.v3.region.IamRegion;
 import io.kestra.core.exceptions.IllegalVariableEvaluationException;
 import io.kestra.core.http.client.configurations.ProxyConfiguration;
 import io.kestra.core.runners.RunContext;
@@ -73,6 +71,13 @@ public final class ConnectionUtils {
      * both {@code null}; {@link #toString()} redacts the password so the record is safe to log.
      */
     public record HuaweiProxy(String host, int port, @Nullable String username, @Nullable String password) {
+        public HuaweiProxy {
+            // Credentials.basic would otherwise fail with an NPE deep in OkHttpProxy.configure. Never echo the password.
+            if ((username == null) != (password == null)) {
+                throw new IllegalArgumentException("HuaweiProxy username and password must be set together or both be null");
+            }
+        }
+
         @Override
         public String toString() {
             return "HuaweiProxy[host=" + host + ", port=" + port + ", username=" + username +
@@ -373,99 +378,4 @@ public final class ConnectionUtils {
             return Instant.now().plusSeconds(900);
         }
     }
-
-    /**
-     * Builds project-scoped (regional) AK/SK credentials.
-     *
-     * <p>Used for most regional Huawei Cloud services. {@code projectId} scopes the credential to a
-     * specific project; when omitted the SDK will attempt to auto-resolve it, which may fail for
-     * certain endpoints.
-     */
-    static BasicCredentials projectCredentials(AbstractConnection.HuaweiClientConfig config) {
-        var creds = new BasicCredentials()
-            .withAk(config.accessKeyId())
-            .withSk(config.secretAccessKey());
-        if (config.securityToken() != null) {
-            creds.withSecurityToken(config.securityToken());
-        }
-        if (config.projectId() != null) {
-            creds.withProjectId(config.projectId());
-        }
-        return creds;
-    }
-
-    /**
-     * Builds domain-scoped (global) AK/SK credentials.
-     *
-     * <p>Required for global services such as IAM. {@code domainId} identifies the Huawei Cloud
-     * account; when omitted the SDK will attempt to auto-resolve it from the AK, which requires
-     * an extra network call and may fail in isolated environments.
-     */
-    static GlobalCredentials globalCredentials(AbstractConnection.HuaweiClientConfig config) {
-        var creds = new GlobalCredentials()
-            .withAk(config.accessKeyId())
-            .withSk(config.secretAccessKey());
-        if (config.securityToken() != null) {
-            creds.withSecurityToken(config.securityToken());
-        }
-        if (config.domainId() != null) {
-            creds.withDomainId(config.domainId());
-        }
-        return creds;
-    }
-
-    /**
-     * Builds an {@link IamClient} scoped to the region in {@code config}.
-     *
-     * <p>Uses {@link #globalCredentials(AbstractConnection.HuaweiClientConfig)} because IAM is a
-     * global service. The region is still required by the SDK to resolve the IAM endpoint (each
-     * region has its own IAM endpoint URL).
-     *
-     * @throws IllegalArgumentException if {@code config.region()} is null or not a known IAM region
-     */
-    static IamClient iamClient(AbstractConnection.HuaweiClientConfig config) {
-        if (config.region() == null || config.region().isBlank()) {
-            throw new IllegalArgumentException(
-                "region is required to resolve the IAM endpoint — set the 'region' property (e.g. eu-west-101)");
-        }
-        return IamClient.newBuilder()
-            .withCredential(globalCredentials(config))
-            .withRegion(IamRegion.valueOf(config.region()))
-            .withHttpConfig(httpConfig(config.proxy()))
-            .build();
-    }
-
-    /**
-     * Builds an {@link IamClient} that sends all requests to {@code endpointOverride}.
-     *
-     * <p>Used in tests to point the client at a WireMock server. Not intended for production use.
-     */
-    static IamClient iamClient(AbstractConnection.HuaweiClientConfig config, String endpointOverride) {
-        return IamClient.newBuilder()
-            .withCredential(globalCredentials(config))
-            .withEndpoint(endpointOverride)
-            .withHttpConfig(httpConfig(config.proxy()))
-            .build();
-    }
-
-    /**
-     * Builds an {@link IamClient} authenticated by an IAM token ({@code X-Auth-Token} header).
-     *
-     * <p>Used to call the STS API. The STS endpoint authenticates via token,
-     * not AK/SK, so {@link IAMCredentials} is used instead of {@link GlobalCredentials}.
-     *
-     * @throws IllegalArgumentException if {@code region} is null or not a known IAM region
-     */
-    static IamClient iamClientWithToken(String token, String region, @Nullable HuaweiProxy proxy) {
-        if (region == null || region.isBlank()) {
-            throw new IllegalArgumentException(
-                "region is required to resolve the IAM endpoint — set the 'region' property (e.g. eu-west-101)");
-        }
-        return IamClient.newBuilder()
-            .withCredential(new IAMCredentials().withXAuthToken(token))
-            .withRegion(IamRegion.valueOf(region))
-            .withHttpConfig(httpConfig(proxy))
-            .build();
-    }
-
 }

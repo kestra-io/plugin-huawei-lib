@@ -21,8 +21,7 @@ import java.nio.charset.StandardCharsets;
  * <p>On a proxy host with several addresses OkHttp throws the first route's failure and only suppresses the
  * others, which would hide the message that names {@code proxy.username} and {@code proxy.password}.
  * {@link #configure} therefore installs an interceptor that surfaces it as a {@link ProxyChallengeException},
- * so callers need no extra handling; {@link #findChallenge} stays available for code that catches a failure
- * from a client it did not configure through this class.
+ * so callers just catch {@link ProxyChallengeException}.
  */
 public final class OkHttpProxy {
 
@@ -76,7 +75,7 @@ public final class OkHttpProxy {
      * Without a username there is nothing to answer with: OkHttp's preemptive call is ignored, and a real
      * challenge fails with a "requires authentication" hint.
      */
-    public static Authenticator proxyAuthenticator(HuaweiProxy proxy) {
+    static Authenticator proxyAuthenticator(HuaweiProxy proxy) {
         var credentials = proxy.username() == null ? null
             : Credentials.basic(proxy.username(), proxy.password(), StandardCharsets.UTF_8);
         return (route, response) -> {
@@ -102,7 +101,7 @@ public final class OkHttpProxy {
      * failure is something else.
      */
     @Nullable
-    public static ProxyChallengeException findChallenge(@Nullable Throwable t) {
+    static ProxyChallengeException findChallenge(@Nullable Throwable t) {
         for (var current = t; current != null; current = current.getCause()) {
             if (current instanceof ProxyChallengeException r) {
                 return r;

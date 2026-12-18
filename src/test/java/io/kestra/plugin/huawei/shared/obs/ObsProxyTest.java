@@ -6,6 +6,7 @@ import io.kestra.plugin.huawei.shared.AbstractConnection.HuaweiClientConfig;
 import io.kestra.plugin.huawei.shared.ConnectionUtils.HuaweiProxy;
 import io.kestra.plugin.huawei.shared.TestProxy;
 import io.kestra.plugin.huawei.shared.obs.models.ObsObject;
+import com.obs.services.exception.ObsException;
 import org.junit.jupiter.api.AfterAll;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.BeforeEach;
@@ -21,10 +22,12 @@ import static com.github.tomakehurst.wiremock.client.WireMock.aResponse;
 import static com.github.tomakehurst.wiremock.client.WireMock.get;
 import static com.github.tomakehurst.wiremock.client.WireMock.urlPathEqualTo;
 import static org.hamcrest.MatcherAssert.assertThat;
+import static org.hamcrest.Matchers.containsString;
 import static org.hamcrest.Matchers.empty;
 import static org.hamcrest.Matchers.equalTo;
 import static org.hamcrest.Matchers.hasItem;
 import static org.hamcrest.Matchers.hasSize;
+import static org.hamcrest.Matchers.not;
 import static org.hamcrest.Matchers.startsWith;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 
@@ -89,11 +92,17 @@ class ObsProxyTest {
         }
     }
 
+    // Falsifiable: a client that picked up any proxy (here one that is not even reachable) would fail the call or
+    // leave WireMock without the request.
     @Test
     void list_withoutProxy_doesNotUseOne() throws Exception {
         try (var proxy = new TestProxy()) {
             assertThat(list(null), hasSize(1));
+
+            assertThat(wireMock.getAllServeEvents(), hasSize(1));
+            assertThat(wireMock.getAllServeEvents().getFirst().getRequest().containsHeader("Proxy-Authorization"), equalTo(false));
             assertThat(proxy.accepted(), empty());
+            assertThat(proxy.rejections(), empty());
         }
     }
 
@@ -102,8 +111,12 @@ class ObsProxyTest {
         try (var proxy = new TestProxy()) {
             var wrong = new HuaweiProxy("localhost", proxy.port(), TestProxy.USERNAME, "wrong");
 
-            assertThrows(Exception.class, () -> list(wrong));
+            // The OBS SDK runs its own proxy handling: it retries the rejected credentials until OkHttp gives up,
+            // so the failure does not name proxy.username/proxy.password the way the OkHttpProxy paths do.
+            var failure = assertThrows(ObsException.class, () -> list(wrong));
 
+            assertThat(failure.getMessage(), containsString("Too many follow-up requests"));
+            assertThat(proxy.rejections(), not(empty()));
             assertThat(proxy.accepted(), empty());
             assertThat(wireMock.getAllServeEvents(), empty());
         }
