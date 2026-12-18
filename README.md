@@ -35,36 +35,35 @@
 </p>
 <p align="center" style="color:grey;"><i>Get started with Kestra in 3 minutes.</i></p>
 
-# Kestra Huawei shared lib Plugin
+# Kestra Huawei Lib
 
 ## Why
 
-- What user problem does this solve? Teams need a concrete starting point for building and validating new Kestra plugins without recreating the same project scaffolding from scratch.
-- Why would a team adopt this plugin in a workflow? It gives plugin authors a ready-made reference repo they can adapt alongside their own build, test, and publishing workflow.
-- What operational/business outcome does it enable? It shortens plugin delivery time, reduces setup mistakes, and makes internal or partner plugin development more repeatable.
+- `plugin-huawei` (OSS) and `plugin-ee-huawei` (EE) both need the Huawei Cloud connection layer, and the EE plugin used to depend on the whole OSS plugin to get it. The OkHttp proxy and AK/SK signing code was also copied in both plugins and had started to drift.
+- This is not used directly in flows: it is a library dependency that Huawei task and trigger authors build on, so connection, proxy and signing fixes are made once.
 
 ## What
 
-- Provides plugin components under `io.kestra.plugin.huaweilib`.
-- Includes classes such as `Example`, `Trigger`.
+- Shared kernel of the Huawei Cloud connection code, consumed by `plugin-huawei` and `plugin-ee-huawei`. It has no task and no trigger.
+- `io.kestra.plugin.huawei.shared`: connection properties (`AbstractConnectionInterface`, `AbstractConnection`, `TemporaryCredentialsConfig`, `AuthMethod`, `TokenScope`), the STS exchange and the HTTP proxy settings (`ConnectionUtils`), plus the OkHttp helpers `OkHttpProxy` (proxy, authenticator and surfacing of the proxy's 407 as a `ProxyChallengeException` on an `OkHttpClient.Builder`) and `AkSkSigningInterceptor` (AK/SK request signing, including `X-Security-Token`).
+- `io.kestra.plugin.huawei.shared.obs`: OBS client and operations (`ObsService`, `ObsUtils`, `AuthType`) and the `models.ObsObject` listing model.
+- The Huawei SDK (`huaweicloud-sdk-core`, `huaweicloud-sdk-iam`) and the OBS SDK (`esdk-obs-java`) are exposed as `api` dependencies, so consumers inherit them.
 
-## Running Kestra locally with this plugin
+## Building and consuming
 
-1. Build the shadow JAR: `./gradlew shadowJar`. The output lands in `build/libs/`.
-2. Run `docker compose up`. `docker-compose.yml` builds `kestra/kestra:latest` and mounts `build/libs/` to `/app/plugins/`, so Kestra picks up the jar on startup.
-3. Kestra UI is available at [localhost:8080](http://localhost:8080).
+This is a library, not a runnable plugin, so there is no shadow jar and it is not dropped into a Kestra `plugins/` folder on its own. Build and publish it locally with:
 
-### Plugins folder gotcha
-
-Mounting a host folder onto `/app/plugins/` replaces the container's plugins directory rather than adding to it. Core plugins (the ones logged as `Registered N core plugins`) are compiled into Kestra itself and aren't affected, but any additional plugin normally bundled in the base image under `/app/plugins/` (e.g. the Python script plugin) gets hidden once the mount is in place. If a flow you're testing depends on another plugin, copy its jar into `build/libs/` too before starting the container.
-
-### JFR startup error
-
-On some hosts, `command: server local` fails with:
+```bash
+./gradlew build                 # compile + test
+./gradlew publishToMavenLocal   # make it available to plugin-huawei / plugin-ee-huawei
 ```
-Unable to create JFR repository directory using base location (/tmp)
-```
-`docker-compose.yml` works around this by mounting `/tmp` as `tmpfs`. If you build your own compose file or run Kestra via `docker run`, add the same workaround, e.g. `-v /tmp:/tmp` or `--tmpfs /tmp:exec` (a plain tmpfs is `noexec`, so tasks that run binaries or native libraries from `/tmp` fail). Tracked upstream in [kestra-io/kestra#17405](https://github.com/kestra-io/kestra/issues/17405).
+
+Consumers depend on `io.kestra.plugin:plugin-huawei-lib` through their own build and import the classes from `io.kestra.plugin.huawei.shared` directly. A proxy 407 reaches the caller as a `ProxyChallengeException` (an `IOException`) from every call on a client configured through `OkHttpProxy.configure`; catch that type directly. `ObsService.buildClient` applies the same handling to the OBS SDK's own client when a proxy is set, so an OBS call fails after the first rejected proxy login with an `ObsException` whose `getMessage()` carries the proxy message (the SDK appends the cause's `toString()`, so any client call reports it; the cause chain also holds the `ProxyChallengeException`), instead of the SDK's "Too many follow-up requests". `buildClient` throws an `IllegalStateException` if the SDK did not apply the configured proxy, rather than silently falling back to the SDK's looping proxy authenticator.
+
+## Using the lib
+
+- Depend on it as `implementation 'io.kestra.plugin:plugin-huawei-lib:<version>'`. Its `api` dependencies bring `huaweicloud-sdk-core`, `huaweicloud-sdk-iam` and `esdk-obs-java` (OBS SDK) with them.
+- Do **not** declare the Huawei SDK BOM as `enforcedPlatform(...)` in the consumer: enforcing it pins Jackson to an old version and breaks tests with `NoClassDefFoundError`. If the consumer needs other Huawei SDK modules, use `platform("com.huaweicloud.sdk:huaweicloud-sdk-bom:<version>")`, or rely on the lib's core, IAM and OBS.
 
 ## Documentation
 * Full documentation can be found under: [kestra.io/docs](https://kestra.io/docs)

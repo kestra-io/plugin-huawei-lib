@@ -2,11 +2,9 @@ plugins {
     id 'io.kestra.gradle.repository-conventions' version '1.2.12'
     id "com.vanniktech.maven.publish" version "0.37.0"
     id "io.kestra.gradle.inject-bom-versions" version '1.2.12'
-    id "io.kestra.gradle.plugin-doc-lint" version '1.2.12'
     id 'java-library'
     id "idea"
     id 'jacoco'
-    id "com.gradleup.shadow" version "9.6.1"
     id 'signing'
     id 'net.researchgate.release' version '3.2.0'
 }
@@ -29,11 +27,20 @@ java {
 }
 
 group = "io.kestra.plugin"
-description = 'Huawei shared lib plugin for Kestra'
+description = 'Shared kernel library for Kestra Huawei plugins (OSS and EE).'
 
 tasks.withType(JavaCompile).configureEach {
     options.encoding = "UTF-8"
     options.compilerArgs.add("-parameters")
+}
+
+configurations.all {
+    // SEC-2092 / SEC-2093: platform BOM pins Jackson 2.21.1, remove once it ships >= 2.21.7.
+    // jackson-annotations is intentionally left alone: it is versioned 2.21 (no 2.21.x patch releases).
+    resolutionStrategy.force "com.fasterxml.jackson.core:jackson-core:2.21.7"
+    resolutionStrategy.force "com.fasterxml.jackson.core:jackson-databind:2.23.0"
+    resolutionStrategy.force "com.fasterxml.jackson.datatype:jackson-datatype-jsr310:2.23.0"
+    resolutionStrategy.force "com.fasterxml.jackson.datatype:jackson-datatype-jdk8:2.23.0"
 }
 
 dependencies {
@@ -49,6 +56,29 @@ dependencies {
     annotationProcessor group: "io.kestra", name: "processor", version: kestraVersion
     compileOnly group: "io.kestra", name: "core", version: kestraVersion
     compileOnly group: "io.kestra", name: "script", version: kestraVersion
+
+    // Huawei Cloud Java SDK v3, exposed as api so consumers (plugin-huawei, plugin-ee-huawei) inherit it
+    // transitively. Versions come from the BOM (3.1.152 is the earliest release that publishes one).
+    // api platform (not enforced): published in both variants without "strictly", so consumers resolve core/iam
+    // and can still bump their own Huawei BOM without a strict-version conflict.
+    api platform("com.huaweicloud.sdk:huaweicloud-sdk-bom:3.1.225")
+    // core: HttpConfig and AKSKSigner; iam: the temporaryCredentials (STS) exchange. okhttp comes with the
+    // core and is versioned by the Kestra platform BOM.
+    api("com.huaweicloud.sdk:huaweicloud-sdk-core") {
+        exclude group: "org.slf4j"
+    }
+    api("com.huaweicloud.sdk:huaweicloud-sdk-iam") {
+        exclude group: "org.slf4j"
+    }
+
+    // Huawei OBS SDK: the unbundled artifact, because the `-bundle` variant embeds a relocated Jackson copy
+    // that platform forces cannot reach (SEC-2092/SEC-2093). Exclude transitive slf4j to defer to Kestra's
+    // binding, and log4j-core: the SDK only reaches log4j-api reflectively (falling back to its own
+    // BasicLogger) and references log4j-core solely from the optional Log4j2Configurator, never called here.
+    api("com.huaweicloud:esdk-obs-java:3.26.9") {
+        exclude group: "org.slf4j"
+        exclude group: "org.apache.logging.log4j", module: "log4j-core"
+    }
 }
 
 
@@ -87,6 +117,19 @@ dependencies {
     testImplementation "org.junit.jupiter:junit-jupiter-engine"
     testImplementation "org.hamcrest:hamcrest"
     testImplementation "org.hamcrest:hamcrest-library"
+
+    // loopback servers for the proxy and signing tests
+    testImplementation "org.wiremock:wiremock-jetty12"
+}
+
+// logback-classic 1.3.12 (pinned by the Huawei SDK BOM) requires logback-core 1.3.12.
+// Micronaut pulls in a newer logback-core constraint via micronaut-logging-bom, which causes
+// NoClassDefFoundError for JaninoEventEvaluatorBase at test startup. Force the correct version.
+configurations.testRuntimeClasspath {
+    resolutionStrategy.force "ch.qos.logback:logback-core:1.3.12"
+    // The Huawei BOM pins logback-classic 1.3.12; the 1.5.x comes from Micronaut once that BOM is no longer
+    // enforced. Keep classic aligned with the core forced above.
+    resolutionStrategy.force "ch.qos.logback:logback-classic:1.3.12"
 }
 
 /**********************************************************************************************************************\
@@ -145,23 +188,6 @@ mavenPublishing {
 tasks.withType(GenerateModuleMetadata).configureEach {
     // Suppression this validation error as we want to enforce the Kestra platform
     suppressedValidationErrors.add('enforced-platform')
-}
-
-jar {
-    manifest {
-        attributes(
-            "X-Kestra-Name": project.name,
-            "X-Kestra-Title": "Huawei shared lib",
-            "X-Kestra-Group": project.group + ".huaweilib",
-            "X-Kestra-Description": project.description,
-            "X-Kestra-Version": project.version
-        )
-    }
-}
-
-shadowJar {
-    archiveClassifier.set(null)
-    mergeServiceFiles()
 }
 
 /**********************************************************************************************************************\
