@@ -76,10 +76,15 @@ public final class ObsService {
             obsConfig.setHttpProxy(proxy.host(), proxy.port(), proxy.username(), proxy.password());
         }
 
-        if (config.securityToken() != null && !config.securityToken().isBlank()) {
-            return new ObsClient(config.accessKeyId(), config.secretAccessKey(), config.securityToken(), obsConfig);
+        var hasToken = config.securityToken() != null && !config.securityToken().isBlank();
+        if (config.proxy() != null) {
+            return hasToken
+                ? new ProxyAwareObsClient(config.accessKeyId(), config.secretAccessKey(), config.securityToken(), obsConfig)
+                : new ProxyAwareObsClient(config.accessKeyId(), config.secretAccessKey(), obsConfig);
         }
-        return new ObsClient(config.accessKeyId(), config.secretAccessKey(), obsConfig);
+        return hasToken
+            ? new ObsClient(config.accessKeyId(), config.secretAccessKey(), config.securityToken(), obsConfig)
+            : new ObsClient(config.accessKeyId(), config.secretAccessKey(), obsConfig);
     }
 
     /**

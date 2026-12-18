@@ -6,6 +6,7 @@ import io.kestra.plugin.huawei.shared.AbstractConnection.HuaweiClientConfig;
 import io.kestra.plugin.huawei.shared.ConnectionUtils.HuaweiProxy;
 import io.kestra.plugin.huawei.shared.TestProxy;
 import io.kestra.plugin.huawei.shared.obs.models.ObsObject;
+import com.obs.services.ObsClient;
 import com.obs.services.exception.ObsException;
 import org.junit.jupiter.api.AfterAll;
 import org.junit.jupiter.api.BeforeAll;
@@ -92,33 +93,53 @@ class ObsProxyTest {
         }
     }
 
-    // Falsifiable: a client that picked up any proxy (here one that is not even reachable) would fail the call or
-    // leave WireMock without the request.
+    // Falsifiable on both sides: a client wired for a proxy would be the proxy-aware subclass, and would fail to
+    // reach WireMock directly since no proxy runs here.
     @Test
-    void list_withoutProxy_doesNotUseOne() throws Exception {
-        try (var proxy = new TestProxy()) {
-            assertThat(list(null), hasSize(1));
+    void list_withoutProxy_usesPlainClientAndReachesObsDirectly() throws Exception {
+        try (var obs = ObsService.buildClient(config(null), "http://localhost:" + wireMock.port(), true, AuthType.V2, null)) {
+            assertThat(obs.getClass(), equalTo(ObsClient.class));
+        }
 
-            assertThat(wireMock.getAllServeEvents(), hasSize(1));
-            assertThat(wireMock.getAllServeEvents().getFirst().getRequest().containsHeader("Proxy-Authorization"), equalTo(false));
+        assertThat(list(null), hasSize(1));
+        assertThat(wireMock.getAllServeEvents(), hasSize(1));
+        assertThat(wireMock.getAllServeEvents().getFirst().getRequest().containsHeader("Proxy-Authorization"), equalTo(false));
+    }
+
+    @Test
+    void list_withWrongProxyCredentials_failsOnFirstRejectionNamingTheProxyCredentials() throws Exception {
+        try (var proxy = new TestProxy()) {
+            var wrong = new HuaweiProxy("localhost", proxy.port(), TestProxy.USERNAME, "wrong");
+
+            var failure = assertThrows(ObsException.class, () -> list(wrong));
+
+            assertThat(rootMessages(failure), hasItem(containsString(
+                "HTTP proxy localhost:" + proxy.port() + " rejected the proxy credentials (HTTP 407)")));
+            assertThat(rootMessages(failure), hasItem(containsString("proxy.username and proxy.password")));
+            assertThat(String.valueOf(failure), not(containsString("wrong")));
+            assertThat(proxy.rejections(), hasSize(2));
             assertThat(proxy.accepted(), empty());
-            assertThat(proxy.rejections(), empty());
+            assertThat(wireMock.getAllServeEvents(), empty());
         }
     }
 
     @Test
-    void list_withWrongProxyCredentials_failsWithoutReachingObs() throws Exception {
+    void list_withProxyRequiringAuthButNoUsername_failsNamingTheProxyCredentials() throws Exception {
         try (var proxy = new TestProxy()) {
-            var wrong = new HuaweiProxy("localhost", proxy.port(), TestProxy.USERNAME, "wrong");
+            var failure = assertThrows(ObsException.class, () -> list(new HuaweiProxy("localhost", proxy.port(), null, null)));
 
-            // The OBS SDK runs its own proxy handling: it retries the rejected credentials until OkHttp gives up,
-            // so the failure does not name proxy.username/proxy.password the way the OkHttpProxy paths do.
-            var failure = assertThrows(ObsException.class, () -> list(wrong));
-
-            assertThat(failure.getMessage(), containsString("Too many follow-up requests"));
-            assertThat(proxy.rejections(), not(empty()));
+            assertThat(rootMessages(failure), hasItem(containsString(
+                "HTTP proxy localhost:" + proxy.port() + " requires authentication (HTTP 407)")));
             assertThat(proxy.accepted(), empty());
             assertThat(wireMock.getAllServeEvents(), empty());
         }
+    }
+
+    private static List<String> rootMessages(Throwable t) {
+        var messages = new ArrayList<String>();
+        for (var current = t; current != null; current = current.getCause()) {
+            messages.add(String.valueOf(current.getMessage()));
+        }
+        return messages;
     }
 }

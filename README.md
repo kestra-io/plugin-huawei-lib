@@ -58,7 +58,7 @@ This is a library, not a runnable plugin, so there is no shadow jar and it is no
 ./gradlew publishToMavenLocal   # make it available to plugin-huawei / plugin-ee-huawei
 ```
 
-Consumers depend on `io.kestra.plugin:plugin-huawei-lib` through their own build and import the classes from `io.kestra.plugin.huawei.shared` directly. A proxy 407 reaches the caller as a `ProxyChallengeException` (an `IOException`) from every call on a client configured through `OkHttpProxy.configure`; catch that type directly.
+Consumers depend on `io.kestra.plugin:plugin-huawei-lib` through their own build and import the classes from `io.kestra.plugin.huawei.shared` directly. A proxy 407 reaches the caller as a `ProxyChallengeException` (an `IOException`) from every call on a client configured through `OkHttpProxy.configure`; catch that type directly. `ObsService.buildClient` applies the same handling to the OBS SDK's own client when a proxy is set, so an OBS call fails after the first rejected proxy login with an `ObsException` whose cause chain holds that `ProxyChallengeException`, instead of the SDK's "Too many follow-up requests".
 
 ## Using the lib
 

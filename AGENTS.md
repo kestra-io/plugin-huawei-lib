@@ -38,6 +38,9 @@ Single-module library. Source packages under `io.kestra.plugin.huawei`:
   `ProxyChallengeException` on an existing `OkHttpClient.Builder`.
 - `shared.AkSkSigningInterceptor` — AK/SK request signing over OkHttp, including `X-Security-Token`.
 - `shared.obs.ObsService`, `ObsUtils`, `AuthType`, `models.ObsObject` — OBS client and operations.
+- `shared.obs.ProxyAwareObsClient` — `ObsClient` subclass used when a proxy is set: re-applies `OkHttpProxy.configure` on
+  the SDK's client from the protected `initHttpClient` hook (the SDK exposes no authenticator or interceptor setting)
+  and cancels the call on a proxy challenge, which is what stops the SDK's own retries.
 
 ### Project Structure
 
@@ -61,7 +64,8 @@ plugin-huawei-lib/
 - Proxy rules to preserve: the OkHttp proxy address stays **unresolved** (OkHttp falls back to the host's other
   addresses), so `OkHttpProxy.configure` installs an outermost interceptor that surfaces the proxy's 407 (via
   `findChallenge`, which also searches suppressed exceptions); without it the message naming `proxy.username`
-  and `proxy.password` is lost. Redirects are not followed when a proxy is set.
+  and `proxy.password` is lost. Redirects are not followed when a proxy is set. OBS goes through `ProxyAwareObsClient`, never the SDK's own proxy
+  authenticator, which re-sends rejected credentials until OkHttp gives up.
   The authenticator never answers a target's 407 inside the HTTPS tunnel.
 - Signing rules to preserve: the interceptor rewrites the outgoing URL with the signer's own percent-encoding, so
   what is signed is what is sent.
