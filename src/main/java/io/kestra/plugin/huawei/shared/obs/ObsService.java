@@ -79,8 +79,8 @@ public final class ObsService {
         var hasToken = config.securityToken() != null && !config.securityToken().isBlank();
         if (config.proxy() != null) {
             return hasToken
-                ? new ProxyAwareObsClient(config.accessKeyId(), config.secretAccessKey(), config.securityToken(), obsConfig)
-                : new ProxyAwareObsClient(config.accessKeyId(), config.secretAccessKey(), obsConfig);
+                ? new ProxyAwareObsClient(config.proxy(), config.accessKeyId(), config.secretAccessKey(), config.securityToken(), obsConfig)
+                : new ProxyAwareObsClient(config.proxy(), config.accessKeyId(), config.secretAccessKey(), obsConfig);
         }
         return hasToken
             ? new ObsClient(config.accessKeyId(), config.secretAccessKey(), config.securityToken(), obsConfig)

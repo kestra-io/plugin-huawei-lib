@@ -40,7 +40,8 @@ Single-module library. Source packages under `io.kestra.plugin.huawei`:
 - `shared.obs.ObsService`, `ObsUtils`, `AuthType`, `models.ObsObject` — OBS client and operations.
 - `shared.obs.ProxyAwareObsClient` — `ObsClient` subclass used when a proxy is set: re-applies `OkHttpProxy.configure` on
   the SDK's client from the protected `initHttpClient` hook (the SDK exposes no authenticator or interceptor setting)
-  and cancels the call on a proxy challenge, which is what stops the SDK's own retries.
+  and cancels the call on a proxy challenge, which is what stops the SDK's own retries. Its constructor throws `IllegalStateException` when the proxy read back
+  from the SDK properties is not the configured one (the SDK hook changed), so it never silently falls back.
 
 ### Project Structure
 

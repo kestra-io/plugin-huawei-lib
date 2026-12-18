@@ -25,12 +25,38 @@ import javax.net.ssl.SSLContext;
  */
 final class ProxyAwareObsClient extends ObsClient {
 
-    ProxyAwareObsClient(String accessKey, String secretKey, String securityToken, ObsConfiguration config) {
+    // Set from the super constructor through initHttpClient: it must not have an initializer, which would reset it.
+    private HuaweiProxy appliedProxy;
+
+    ProxyAwareObsClient(HuaweiProxy proxy, String accessKey, String secretKey, String securityToken, ObsConfiguration config) {
         super(accessKey, secretKey, securityToken, config);
+        verifyApplied(proxy);
     }
 
-    ProxyAwareObsClient(String accessKey, String secretKey, ObsConfiguration config) {
+    ProxyAwareObsClient(HuaweiProxy proxy, String accessKey, String secretKey, ObsConfiguration config) {
         super(accessKey, secretKey, config);
+        verifyApplied(proxy);
+    }
+
+    /** Fails loudly if a changed SDK stopped calling the hook or renamed the properties, rather than looping on 407. */
+    private void verifyApplied(HuaweiProxy expected) {
+        var withoutBlankLogin = expected.username() != null && expected.username().isBlank()
+            ? new HuaweiProxy(expected.host(), expected.port(), null, null)
+            : expected;
+        if (withoutBlankLogin.equals(appliedProxy)) {
+            return;
+        }
+        try {
+            close();
+        } catch (Exception ignored) {
+            // the guard failure below is what matters
+        }
+        throw new IllegalStateException(
+            "The OBS SDK did not apply the configured proxy " + expected.address() + " (expected host, port and " +
+            "username to be read back from its properties). esdk-obs-java has probably changed its client " +
+            "initialization: update plugin-huawei-lib instead of falling back to the SDK's own proxy handling, " +
+            "which re-sends rejected proxy credentials in a loop."
+        );
     }
 
     @Override
@@ -53,6 +79,7 @@ final class ProxyAwareObsClient extends ObsClient {
             hasUsername ? username : null,
             hasUsername ? obsProperties.getStringProperty(ObsConstraint.PROXY_PAWD, "") : null
         );
+        appliedProxy = proxy;
         var builder = OkHttpProxy.configure(httpClient.newBuilder(), proxy);
         // The SDK retries failed calls unless the call is canceled; retrying a rejected credential only hammers the proxy.
         builder.interceptors().addFirst(chain -> {

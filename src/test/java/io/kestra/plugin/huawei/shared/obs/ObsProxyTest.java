@@ -7,6 +7,7 @@ import io.kestra.plugin.huawei.shared.ConnectionUtils.HuaweiProxy;
 import io.kestra.plugin.huawei.shared.TestProxy;
 import io.kestra.plugin.huawei.shared.obs.models.ObsObject;
 import com.obs.services.ObsClient;
+import com.obs.services.ObsConfiguration;
 import com.obs.services.exception.ObsException;
 import org.junit.jupiter.api.AfterAll;
 import org.junit.jupiter.api.BeforeAll;
@@ -107,17 +108,28 @@ class ObsProxyTest {
     }
 
     @Test
-    void list_withWrongProxyCredentials_failsOnFirstRejectionNamingTheProxyCredentials() throws Exception {
+    void anyCallWithWrongProxyCredentials_failsWithTheProxyMessageOnTheException() throws Exception {
         try (var proxy = new TestProxy()) {
-            var wrong = new HuaweiProxy("localhost", proxy.port(), TestProxy.USERNAME, "wrong");
+            var wrong = new HuaweiProxy("localhost", proxy.port(), TestProxy.USERNAME, "wr0ng-s3cret");
+            var expected = "HTTP proxy localhost:" + proxy.port() + " rejected the proxy credentials (HTTP 407)";
 
-            var failure = assertThrows(ObsException.class, () -> list(wrong));
+            try (var obs = ObsService.buildClient(config(wrong), "http://localhost:" + wireMock.port(), true, AuthType.V2, null)) {
+                var failures = List.of(
+                    assertThrows(ObsException.class, () -> obs.listObjects(BUCKET)),
+                    assertThrows(ObsException.class, () -> obs.getObjectMetadata(BUCKET, "a.csv")),
+                    assertThrows(ObsException.class, () -> obs.deleteObject(BUCKET, "a.csv"))
+                );
 
-            assertThat(rootMessages(failure), hasItem(containsString(
-                "HTTP proxy localhost:" + proxy.port() + " rejected the proxy credentials (HTTP 407)")));
-            assertThat(rootMessages(failure), hasItem(containsString("proxy.username and proxy.password")));
-            assertThat(String.valueOf(failure), not(containsString("wrong")));
-            assertThat(proxy.rejections(), hasSize(2));
+                for (var failure : failures) {
+                    assertThat(failure.getMessage(), containsString(expected));
+                    assertThat(failure.getMessage(), containsString("check proxy.username and proxy.password"));
+                    assertThat(failure.getMessage(), not(containsString("wr0ng-s3cret")));
+                    assertThat(failure.toString(), not(containsString("wr0ng-s3cret")));
+                    assertThat(failure.getMessage(), not(containsString("Too many follow-up requests")));
+                }
+            }
+            // 2 per call: the unauthenticated attempt, then the one with the credentials; the SDK must not retry
+            assertThat(proxy.rejections(), hasSize(6));
             assertThat(proxy.accepted(), empty());
             assertThat(wireMock.getAllServeEvents(), empty());
         }
@@ -128,18 +140,27 @@ class ObsProxyTest {
         try (var proxy = new TestProxy()) {
             var failure = assertThrows(ObsException.class, () -> list(new HuaweiProxy("localhost", proxy.port(), null, null)));
 
-            assertThat(rootMessages(failure), hasItem(containsString(
-                "HTTP proxy localhost:" + proxy.port() + " requires authentication (HTTP 407)")));
+            assertThat(failure.getMessage(), containsString(
+                "HTTP proxy localhost:" + proxy.port() + " requires authentication (HTTP 407)"));
+            assertThat(failure.getMessage(), containsString("set proxy.username and proxy.password"));
             assertThat(proxy.accepted(), empty());
             assertThat(wireMock.getAllServeEvents(), empty());
         }
     }
 
-    private static List<String> rootMessages(Throwable t) {
-        var messages = new ArrayList<String>();
-        for (var current = t; current != null; current = current.getCause()) {
-            messages.add(String.valueOf(current.getMessage()));
-        }
-        return messages;
+    @Test
+    void proxyAwareClient_whenTheSdkDidNotApplyTheConfiguredProxy_failsLoudly() {
+        var configured = new HuaweiProxy("localhost", 3128, null, null);
+        var sdkConfig = new ObsConfiguration();
+        sdkConfig.setEndPoint("http://localhost:1");
+        // The SDK was given another proxy than the one the client is verified against, like a changed SDK
+        // that no longer reads the properties back would look.
+        sdkConfig.setHttpProxy("other-host", 3128, null, null);
+
+        var failure = assertThrows(IllegalStateException.class,
+            () -> new ProxyAwareObsClient(configured, "FAKEACCESSKEY0001", "fakeSecretKey0001fakeSecretKey001", sdkConfig));
+
+        assertThat(failure.getMessage(), containsString("did not apply the configured proxy localhost:3128"));
+        assertThat(failure.getMessage(), containsString("esdk-obs-java"));
     }
 }

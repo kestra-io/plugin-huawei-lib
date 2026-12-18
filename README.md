@@ -58,7 +58,7 @@ This is a library, not a runnable plugin, so there is no shadow jar and it is no
 ./gradlew publishToMavenLocal   # make it available to plugin-huawei / plugin-ee-huawei
 ```
 
-Consumers depend on `io.kestra.plugin:plugin-huawei-lib` through their own build and import the classes from `io.kestra.plugin.huawei.shared` directly. A proxy 407 reaches the caller as a `ProxyChallengeException` (an `IOException`) from every call on a client configured through `OkHttpProxy.configure`; catch that type directly. `ObsService.buildClient` applies the same handling to the OBS SDK's own client when a proxy is set, so an OBS call fails after the first rejected proxy login with an `ObsException` whose cause chain holds that `ProxyChallengeException`, instead of the SDK's "Too many follow-up requests".
+Consumers depend on `io.kestra.plugin:plugin-huawei-lib` through their own build and import the classes from `io.kestra.plugin.huawei.shared` directly. A proxy 407 reaches the caller as a `ProxyChallengeException` (an `IOException`) from every call on a client configured through `OkHttpProxy.configure`; catch that type directly. `ObsService.buildClient` applies the same handling to the OBS SDK's own client when a proxy is set, so an OBS call fails after the first rejected proxy login with an `ObsException` whose `getMessage()` carries the proxy message (the SDK appends the cause's `toString()`, so any client call reports it; the cause chain also holds the `ProxyChallengeException`), instead of the SDK's "Too many follow-up requests". `buildClient` throws an `IllegalStateException` if the SDK did not apply the configured proxy, rather than silently falling back to the SDK's looping proxy authenticator.
 
 ## Using the lib
 
