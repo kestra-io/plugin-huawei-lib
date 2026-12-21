@@ -37,10 +37,10 @@ tasks.withType(JavaCompile).configureEach {
 configurations.all {
     // SEC-2092 / SEC-2093: platform BOM pins Jackson 2.21.1, remove once it ships >= 2.21.7.
     // jackson-annotations is intentionally left alone: it is versioned 2.21 (no 2.21.x patch releases).
-    resolutionStrategy.force "com.fasterxml.jackson.core:jackson-core:2.21.7"
-    resolutionStrategy.force "com.fasterxml.jackson.core:jackson-databind:2.23.0"
-    resolutionStrategy.force "com.fasterxml.jackson.datatype:jackson-datatype-jsr310:2.23.0"
-    resolutionStrategy.force "com.fasterxml.jackson.datatype:jackson-datatype-jdk8:2.23.0"
+    resolutionStrategy.force "com.fasterxml.jackson.core:jackson-core:2.23.1"
+    resolutionStrategy.force "com.fasterxml.jackson.core:jackson-databind:2.23.1"
+    resolutionStrategy.force "com.fasterxml.jackson.datatype:jackson-datatype-jsr310:2.23.1"
+    resolutionStrategy.force "com.fasterxml.jackson.datatype:jackson-datatype-jdk8:2.23.1"
 }
 
 dependencies {
@@ -61,7 +61,7 @@ dependencies {
     // transitively. Versions come from the BOM (3.1.152 is the earliest release that publishes one).
     // api platform (not enforced): published in both variants without "strictly", so consumers resolve core/iam
     // and can still bump their own Huawei BOM without a strict-version conflict.
-    api platform("com.huaweicloud.sdk:huaweicloud-sdk-bom:3.1.225")
+    api platform("com.huaweicloud.sdk:huaweicloud-sdk-bom:3.1.226")
     // core: HttpConfig and AKSKSigner; iam: the temporaryCredentials (STS) exchange. okhttp comes with the
     // core and is versioned by the Kestra platform BOM.
     api("com.huaweicloud.sdk:huaweicloud-sdk-core") {
@@ -126,10 +126,10 @@ dependencies {
 // Micronaut pulls in a newer logback-core constraint via micronaut-logging-bom, which causes
 // NoClassDefFoundError for JaninoEventEvaluatorBase at test startup. Force the correct version.
 configurations.testRuntimeClasspath {
-    resolutionStrategy.force "ch.qos.logback:logback-core:1.3.12"
+    resolutionStrategy.force "ch.qos.logback:logback-core:1.6.8"
     // The Huawei BOM pins logback-classic 1.3.12; the 1.5.x comes from Micronaut once that BOM is no longer
     // enforced. Keep classic aligned with the core forced above.
-    resolutionStrategy.force "ch.qos.logback:logback-classic:1.3.12"
+    resolutionStrategy.force "ch.qos.logback:logback-classic:1.6.8"
 }
 
 /**********************************************************************************************************************\
