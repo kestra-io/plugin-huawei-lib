@@ -17,6 +17,7 @@ import java.net.URI;
 import java.nio.file.Files;
 import java.nio.file.StandardCopyOption;
 import java.util.Map;
+import java.util.concurrent.TimeUnit;
 import java.util.regex.Pattern;
 import java.util.stream.Collectors;
 
@@ -273,6 +274,9 @@ public final class ObsService {
      * @param regexp    client-side key filter; {@code null} means no filter
      * @param consumer  invoked for each matching object, in listing order
      */
+    private static final int MAX_REGEXP_LENGTH = 1000;
+    private static final long REGEXP_MATCH_TIMEOUT_NANOS = TimeUnit.MILLISECONDS.toNanos(100);
+
     public static void list(
         ObsClient obs,
         String bucket,
@@ -284,7 +288,7 @@ public final class ObsService {
         ObsObjectConsumer consumer
     ) throws Exception {
         var currentMarker = marker;
-        var pattern = regexp != null ? Pattern.compile(regexp) : null;
+        var pattern = compileRegexp(regexp);
 
         do {
             var req = new ListObjectsRequest(bucket);
@@ -295,7 +299,7 @@ public final class ObsService {
 
             var listing = obs.listObjects(req);
             for (var sdkObj : listing.getObjects()) {
-                if (pattern == null || pattern.matcher(sdkObj.getObjectKey()).matches()) {
+                if (pattern == null || matchesRegexp(pattern, sdkObj.getObjectKey())) {
                     consumer.accept(ObsObject.from(sdkObj));
                 }
             }
@@ -306,6 +310,59 @@ public final class ObsService {
                 break;
             }
         } while (true);
+    }
+
+    static Pattern compileRegexp(String regexp) {
+        if (regexp == null) {
+            return null;
+        }
+        if (regexp.length() > MAX_REGEXP_LENGTH) {
+            throw new IllegalArgumentException(
+                "regexp exceeds maximum allowed length of " + MAX_REGEXP_LENGTH + " characters"
+            );
+        }
+        return Pattern.compile(regexp);
+    }
+
+    static boolean matchesRegexp(Pattern pattern, String key) {
+        if (key == null) {
+            return false;
+        }
+        return pattern.matcher(new TimeoutCharSequence(key, System.nanoTime() + REGEXP_MATCH_TIMEOUT_NANOS)).matches();
+    }
+
+    private static final class TimeoutCharSequence implements CharSequence {
+        private final CharSequence delegate;
+        private final long deadlineNanos;
+        private int checks;
+
+        private TimeoutCharSequence(CharSequence delegate, long deadlineNanos) {
+            this.delegate = delegate;
+            this.deadlineNanos = deadlineNanos;
+        }
+
+        @Override
+        public int length() {
+            return delegate.length();
+        }
+
+        @Override
+        public char charAt(int index) {
+            if ((++checks & 0xFF) == 0 && System.nanoTime() > deadlineNanos) {
+                throw new IllegalArgumentException("regexp matching timed out for object key");
+            }
+            return delegate.charAt(index);
+        }
+
+        @Override
+        public CharSequence subSequence(int start, int end) {
+            return new TimeoutCharSequence(delegate.subSequence(start, end), deadlineNanos);
+        }
+
+        @Override
+        public String toString() {
+            return delegate.toString();
+        }
     }
 
     /**
