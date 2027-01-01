@@ -61,7 +61,7 @@ dependencies {
     // transitively. Versions come from the BOM (3.1.152 is the earliest release that publishes one).
     // api platform (not enforced): published in both variants without "strictly", so consumers resolve core/iam
     // and can still bump their own Huawei BOM without a strict-version conflict.
-    api platform("com.huaweicloud.sdk:huaweicloud-sdk-bom:3.1.227")
+    api platform("com.huaweicloud.sdk:huaweicloud-sdk-bom:3.1.228")
     // core: HttpConfig and AKSKSigner; iam: the temporaryCredentials (STS) exchange. okhttp comes with the
     // core and is versioned by the Kestra platform BOM.
     api("com.huaweicloud.sdk:huaweicloud-sdk-core") {
